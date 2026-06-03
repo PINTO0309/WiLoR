@@ -32,59 +32,50 @@ This is the official implementation of **[WiLoR](https://rolpotamias.github.io/W
 python demo.py --img_folder demo_img --out_folder demo_out --save_mesh  --fast
 ```
 ## Installation
-### Original Installation
+### Installation
 ```
 git clone --recursive https://github.com/rolpotamias/WiLoR.git
 cd WiLoR
 ```
 
-The code has been tested with PyTorch 2.0.0 and CUDA 11.7. It is suggested to use an anaconda environment to install the the required dependencies:
+The environment is managed with `uv`. Python is pinned to `3.10.12`, and all package versions are fixed in `uv.lock`.
 ```bash
-conda create --name wilor python=3.10
-conda activate wilor
-
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu117
-# Install requirements
-pip install -r requirements.txt
+uv python install 3.10.12
+uv sync --frozen
 ```
-Download the pretrained models using: 
+Download the pretrained models using:
 ```bash
-wget https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt -P ./pretrained_models/
 wget https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/wilor_final.ckpt -P ./pretrained_models/
 ```
+Place the DEIMv2 Wholebody49 ONNX hand detector at the repository root, or pass its path with `--detector_model`:
+```bash
+deimv2_dinov3_x_wholebody49_ins_s08_maskhead256x3_center_1240query.onnx
+```
+The lock uses `onnxruntime-gpu==1.23.0`. Select detector execution with `--onnx_backend auto|tensorrt|cuda|cpu`; TensorRT and CUDA require matching system drivers/libraries.
 It is also required to download MANO model from [MANO website](https://mano.is.tue.mpg.de). 
 Create an account by clicking Sign Up and download the models (mano_v*_*.zip). Unzip and place the right hand model `MANO_RIGHT.pkl` under the `mano_data/` folder. 
 Note that MANO model falls under the [MANO license](https://mano.is.tue.mpg.de/license.html).
 
-### Quick Installation
-Thanks to [@warmshao](https://github.com/warmshao) WiLoR can now be installed using a single pip command:  
-```
-pip install git+https://github.com/warmshao/WiLoR-mini
-```
-Please head to [WiLoR-mini](https://github.com/warmshao/WiLoR-mini) for additional details. 
-
-**Note:** the above code is a simplified version of WiLoR and can be used for demo only. 
-
 ## Demo
 ```bash
-python demo.py --img_folder demo_img --out_folder demo_out --save_mesh --fast
+uv run python demo.py --img_folder demo_img --out_folder demo_out --save_mesh --fast --onnx_backend auto
 ```
 **[🚀 Update March 2026]**: Use argument `--fast` for up to **1.6** faster inference.  
 ## Start a local gradio demo
 You can start a local demo for inference by running:
 ```bash
-python gradio_demo.py
+uv run python gradio_demo.py
 ```
+The Gradio detector backend can be selected with `WILOR_ONNX_BACKEND=auto|tensorrt|cuda|cpu`.
 ## WHIM Dataset
 To download WHIM dataset please follow the instructions [here](./whim/Dataset_instructions.md)
 
 ## Acknowledgements
 Parts of the code are taken or adapted from the following repos:
 - [HaMeR](https://github.com/geopavlakos/hamer/)
-- [Ultralytics](https://github.com/ultralytics/ultralytics)
 
 ## License 
-WiLoR models fall under the [CC-BY-NC--ND License](./license.txt). This repository depends also on [Ultralytics library](https://github.com/ultralytics/ultralytics) and [MANO Model](https://mano.is.tue.mpg.de/license.html), which are fall under their own licenses. By using this repository, you must also comply with the terms of these external licenses.
+WiLoR models fall under the [CC-BY-NC--ND License](./license.txt). This repository depends also on [MANO Model](https://mano.is.tue.mpg.de/license.html), which falls under its own license. By using this repository, you must also comply with the terms of this external license.
 ## Citing
 If you find WiLoR useful for your research, please consider citing our paper:
 

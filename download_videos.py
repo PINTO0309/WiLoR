@@ -2,6 +2,7 @@ import os
 import json
 import numpy as np
 import argparse
+import cv2
 from pytubefix import YouTube
 
 parser = argparse.ArgumentParser()

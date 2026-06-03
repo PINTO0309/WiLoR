@@ -2,7 +2,6 @@ import os
 import sys 
 os.environ["PYOPENGL_PLATFORM"] = "egl"
 os.environ["MESA_GL_VERSION_OVERRIDE"] = "4.1"
-# os.system('pip install /home/user/app/pyrender')
 # sys.path.append('/home/user/app/pyrender')
 
 import gradio as gr
@@ -10,7 +9,6 @@ import gradio as gr
 import cv2 
 import numpy as np 
 import torch 
-from ultralytics import YOLO
 from pathlib import Path
 import argparse
 import json
@@ -20,9 +18,11 @@ from wilor.models import WiLoR, load_wilor
 from wilor.utils import recursive_to
 from wilor.datasets.vitdet_dataset import ViTDetDataset, DEFAULT_MEAN, DEFAULT_STD
 from wilor.utils.renderer import Renderer, cam_crop_to_full
-device = torch.device('cpu') if torch.cuda.is_available() else torch.device('cuda')
+from wilor.utils.deimv2_hand_detector import DEIMv2HandDetector
+device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
 
 LIGHT_PURPLE=(0.25098039,  0.274117647,  0.65882353)
+DEFAULT_DETECTOR_MODEL = './deimv2_dinov3_x_wholebody49_ins_s08_maskhead256x3_center_1240query.onnx'
 
 model, model_cfg = load_wilor(checkpoint_path = './pretrained_models/wilor_final.ckpt' , cfg_path= './pretrained_models/model_config.yaml')
 # Setup the renderer
@@ -30,10 +30,13 @@ renderer = Renderer(model_cfg, faces=model.mano.faces)
 model = model.to(device)
 model.eval()
 
-detector = YOLO(f'./pretrained_models/detector.pt').to(device)
+detector = DEIMv2HandDetector(
+    os.environ.get('WILOR_DETECTOR_MODEL', DEFAULT_DETECTOR_MODEL),
+    backend=os.environ.get('WILOR_ONNX_BACKEND', 'auto'),
+)
 
-def render_reconstruction(image, conf, IoU_threshold=0.3): 
-    input_img, num_dets, reconstructions = run_wilow_model(image, conf, IoU_threshold=0.5)
+def render_reconstruction(image, conf, IoU_threshold=0.5): 
+    input_img, num_dets, reconstructions = run_wilow_model(image, conf, IoU_threshold=IoU_threshold)
     if num_dets> 0: 
     # Render front view
     
@@ -62,30 +65,23 @@ def run_wilow_model(image, conf, IoU_threshold=0.5):
     img_cv2 = image[...,::-1]
     img_vis = image.copy()
     
-    detections = detector(img_cv2, conf=conf, verbose=False, iou=IoU_threshold)[0]
-    
-    bboxes    = []
-    is_right  = []
-    for det in detections: 
-        Bbox = det.boxes.data.cpu().detach().squeeze().numpy()
-        Conf = det.boxes.conf.data.cpu().detach()[0].numpy().reshape(-1).astype(np.float16)
-        Side = det.boxes.cls.data.cpu().detach()
-        #Bbox[:2] -= np.int32(0.1 * Bbox[:2])
-        #Bbox[2:] += np.int32(0.1 * Bbox[ 2:])
-        is_right.append(det.boxes.cls.cpu().detach().squeeze().item())
-        bboxes.append(Bbox[:4].tolist())
+    boxes, right, scores = detector.detect_with_scores(
+        img_cv2,
+        conf=conf,
+        side_conf=conf,
+        match_iou=IoU_threshold,
+    )
+    for Bbox, Side, Conf in zip(boxes, right, scores):
         
         color = (255*0.208, 255*0.647 ,255*0.603 ) if Side==0. else (255*1, 255*0.78039, 255*0.2353)
-        label = f'L - {Conf[0]:.3f}' if Side==0 else f'R - {Conf[0]:.3f}'
+        label = f'L - {Conf:.3f}' if Side==0 else f'R - {Conf:.3f}'
 
         cv2.rectangle(img_vis, (int(Bbox[0]), int(Bbox[1])), (int(Bbox[2]), int(Bbox[3])), color , 3) 
         (w, h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
         cv2.rectangle(img_vis, (int(Bbox[0]), int(Bbox[1]) - 20), (int(Bbox[0]) + w, int(Bbox[1])), color, -1)
         cv2.putText(img_vis, label, (int(Bbox[0]), int(Bbox[1]) - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,0), 2)
           
-    if len(bboxes) != 0: 
-        boxes = np.stack(bboxes)
-        right = np.stack(is_right)
+    if len(boxes) != 0: 
         dataset = ViTDetDataset(model_cfg, img_cv2, boxes, right, rescale_factor=2.0 )
         dataloader = torch.utils.data.DataLoader(dataset, batch_size=32, shuffle=False, num_workers=0)
     
@@ -128,9 +124,9 @@ def run_wilow_model(image, conf, IoU_threshold=0.5):
                 all_joints.append(joints)
 
         reconstructions = {'verts': all_verts, 'cam_t': all_cam_t, 'right': all_right, 'img_size': img_size[n], 'focal': scaled_focal_length}
-        return img_vis.astype(np.float32)/255.0, len(detections), reconstructions
+        return img_vis.astype(np.float32)/255.0, len(boxes), reconstructions
     else: 
-        return img_vis.astype(np.float32)/255.0, len(detections), None       
+        return img_vis.astype(np.float32)/255.0, len(boxes), None       
 
 
 

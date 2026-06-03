@@ -11,8 +11,9 @@ from wilor.models import WiLoR, load_wilor
 from wilor.utils import recursive_to
 from wilor.datasets.vitdet_dataset import ViTDetDataset, DEFAULT_MEAN, DEFAULT_STD
 from wilor.utils.renderer import Renderer, cam_crop_to_full
-from ultralytics import YOLO 
+from wilor.utils.deimv2_hand_detector import DEIMv2HandDetector
 LIGHT_PURPLE=(0.25098039,  0.274117647,  0.65882353)
+DEFAULT_DETECTOR_MODEL = './deimv2_dinov3_x_wholebody49_ins_s08_maskhead256x3_center_1240query.onnx'
 
 def main():
     parser = argparse.ArgumentParser(description='WiLoR demo code')
@@ -22,6 +23,12 @@ def main():
     parser.add_argument('--rescale_factor', type=float, default=2.0, help='Factor for padding the bbox')
     parser.add_argument('--file_type', nargs='+', default=['*.jpg', '*.png', '*.jpeg'], help='List of file extensions to consider')
     parser.add_argument('--fast',   dest='fast', action='store_true', default=False, help='Use FP16 and layer dropping to accelerate inference')
+    parser.add_argument('--detector_model', type=str, default=DEFAULT_DETECTOR_MODEL, help='Path to the DEIMv2 Wholebody49 ONNX detector')
+    parser.add_argument('--onnx_backend', type=str, default='auto', choices=['auto', 'tensorrt', 'cuda', 'cpu'], help='ONNXRuntime backend for the detector')
+    parser.add_argument('--detector_conf', type=float, default=0.3, help='Confidence threshold for parent Hand detections')
+    parser.add_argument('--detector_side_conf', type=float, default=0.3, help='Confidence threshold for Hand_Left/Hand_Right detections')
+    parser.add_argument('--detector_match_iou', type=float, default=0.5, help='Minimum IoU used to match Hand with Hand_Left/Hand_Right')
+    parser.add_argument('--detector_nms_iou', type=float, default=0.6, help='NMS IoU threshold for matched hands')
     args = parser.parse_args()
 
     # Download and load checkpoints
@@ -32,14 +39,19 @@ def main():
         model.backbone = torch.compile(model.backbone)
         model.backbone.skip_blocks = True 
         
-    detector = YOLO('./pretrained_models/detector.pt')
+    detector = DEIMv2HandDetector(
+        args.detector_model,
+        backend=args.onnx_backend,
+        conf=args.detector_conf,
+        side_conf=args.detector_side_conf,
+        match_iou=args.detector_match_iou,
+        nms_iou=args.detector_nms_iou,
+    )
     # Setup the renderer
     renderer = Renderer(model_cfg, faces=model.mano.faces)
-    renderer_side = Renderer(model_cfg, faces=model.mano.faces)
     
     device   = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
     model    = model.to(device)
-    detector = detector.to(device)
     model.eval()
 
     # Make output directory if it does not exist
@@ -50,18 +62,10 @@ def main():
     # Iterate over all images in folder
     for img_path in img_paths:
         img_cv2 = cv2.imread(str(img_path))
-        detections = detector(img_cv2, conf = 0.3, verbose=False)[0]
-        bboxes    = []
-        is_right  = []
-        for det in detections: 
-            Bbox = det.boxes.data.cpu().detach().squeeze().numpy()
-            is_right.append(det.boxes.cls.cpu().detach().squeeze().item())
-            bboxes.append(Bbox[:4].tolist())
+        boxes, right = detector.detect(img_cv2)
         
-        if len(bboxes) == 0:
+        if len(boxes) == 0:
             continue
-        boxes = np.stack(bboxes)
-        right = np.stack(is_right)
         dataset = ViTDetDataset(model_cfg, img_cv2, boxes, right, rescale_factor=args.rescale_factor, fp16=args.fast)
         dataloader = torch.utils.data.DataLoader(dataset, batch_size=16, shuffle=False, num_workers=0)
 

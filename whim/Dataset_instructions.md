@@ -20,12 +20,9 @@ cat train_split.zip* > ~/train_split.zip
 **Images** 
 
 To download the corresponding images you need to first download the YouTube videos and extract the specific frames.
-You will need to install ''pytubefix'' or any similar package to download YouTube videos: 
+`pytubefix==8.12.2` is included in the uv lock.
+You can run the following command to download the corresponding train/test images:
 ```
-pip install -Iv pytubefix==8.12.2
-```
-You can then run the following command to download the corresponding train/test images: 
-```
-python download_videos.py --mode {train/test}
+uv run python download_videos.py --root . --mode {train/test}
 ```
 Please make sure that the data are downloaded in the same directory. 
