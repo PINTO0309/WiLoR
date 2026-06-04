@@ -3,4 +3,8 @@
 *.pth
 *.tar.gz
 *.zip
+*.pyc
+*.ckpt
+*.pkl
 __pycache__/
+demo_out/
